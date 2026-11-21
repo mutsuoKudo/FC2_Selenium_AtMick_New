@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { cleanupChromeProfile } from "./chromeCleanup";
 import { guardExecutor } from "./webdriverDeadline";
 import { parseHtmlPostDate, supportsHtmlPostDate } from "./htmlPostDate";
 import mysql from "mysql2/promise";
@@ -97,7 +98,8 @@ options.addArguments("--disable-blink-features=AutomationControlled");
 options.addArguments("--allow-insecure-localhost");
 options.setPageLoadStrategy("eager");
 options.addArguments("--disable-extensions");
-options.addArguments("--disable-popup-blocking");
+// ChromeDriverの既定引数も除外し、Chrome標準のポップアップ抑止を使う。
+options.excludeSwitches("disable-popup-blocking");
 options.addArguments("--process-per-site");
 return options;
 };
@@ -605,8 +607,13 @@ const seleniumTetsuwanGenshiFc2 = async () => {
 
   // Selenium WebDriver
   let profileGeneration = 0;
-  const newProfileDirectory = () => path.join(os.tmpdir(),
-    `fc2-selenium-chrome-${profile.id}-${process.pid}-${Date.now()}-${profileGeneration++}`);
+  const ownedProfiles = new Set<string>();
+  const newProfileDirectory = () => {
+    const directory = path.join(os.tmpdir(),
+      `fc2-selenium-chrome-${profile.id}-${process.pid}-${Date.now()}-${profileGeneration++}`);
+    ownedProfiles.add(directory);
+    return directory;
+  };
   let profileDirectory = newProfileDirectory();
   const buildDriver = async () => {
     for (let attempt = 1; attempt <= 3; attempt++) {
@@ -627,6 +634,7 @@ const seleniumTetsuwanGenshiFc2 = async () => {
         return built;
       } catch (e: any) {
         await logger.warn(logKey, `${profileLabel} Chrome起動失敗 (${attempt}/3): ${e.message}`);
+        await cleanupChromeProfile(profileDirectory);
         if (attempt === 3) throw e;
       }
     }
@@ -885,6 +893,8 @@ const seleniumTetsuwanGenshiFc2 = async () => {
           } catch (quitError: any) {
             await logger.warn(logKey, `旧Chrome終了確認失敗: ${quitError.message}`);
             profileDirectory = newProfileDirectory();
+          } finally {
+            await cleanupChromeProfile(previousProfileDirectory);
           }
           driverClosed = true;
           await new Promise(resolve => setTimeout(resolve, 2000));
@@ -953,7 +963,18 @@ const seleniumTetsuwanGenshiFc2 = async () => {
       await safeQuitDriver(driver!, "final cleanup");
     }
     } finally {
-      await connection.end();
+      try {
+        for (const directory of ownedProfiles) {
+          try {
+            await cleanupChromeProfile(directory);
+          } catch (e: any) {
+            process.exitCode = 1;
+            await logger.warn(logKey, `${profileLabel} 巡回用Chromeの残存確認・終了に失敗: ${e.message}`);
+          }
+        }
+      } finally {
+        await connection.end();
+      }
     }
   }
 };
