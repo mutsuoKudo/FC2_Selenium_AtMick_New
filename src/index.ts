@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { waitForFc2Login } from "./fc2Login";
 import { cleanupChromeProfile } from "./chromeCleanup";
 import { guardExecutor } from "./webdriverDeadline";
 import { parseHtmlPostDate, supportsHtmlPostDate } from "./htmlPostDate";
@@ -668,21 +669,10 @@ const seleniumTetsuwanGenshiFc2 = async () => {
         .click()
         .perform();
 
-      await driver.sleep(1000);
-
-      // セレクターで要素が表示されるまで待つ（最大5秒）
-      const selector = "#sh_header > a";
-      const element = await driver.wait(
-        until.elementLocated(By.css(selector)),
-        5000,
-      );
-      await driver.wait(until.elementIsVisible(element), 10000);
-
-      // 要素をクリック
-      await element.click();
-
-      // 3秒待機
-      await driver.sleep(3000);
+      const loginWaitMessage = `${profileLabel} ログイン完了を最大5分待ちます。認証コード等を求められた場合は、この巡回用Chromeで手動入力し、ブログ管理画面へ進んでください。`;
+      console.log(loginWaitMessage);
+      await logger.info(logKey, loginWaitMessage);
+      await waitForFc2Login(driver);
 
       console.log(`${profileLabel} ${profile.displayName}としてログイン`);
       await logger.info(logKey, `${profileLabel} ${profile.displayName}としてログイン`);
